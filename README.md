@@ -4,15 +4,20 @@
 
 [noire113-dev 님의 딥시크짱](https://github.com/noire113-dev/deepseek-chan-plugin-for-dsh-with-KR)이 너무 귀여워서 제 맥에서 Codex로 일할 때도 옆에 두고 싶었어요. 그래서 원래의 Live2D 캐릭터에 Codex 작업 상태를 연결했습니다. 원작자와 모델 제작자 Kamiya_Ryoko 님께 감사드려요!
 
-### Mac에서 바로 시작하기
+### 바로 시작하기
 
-1. **[ZIP 받기](https://github.com/novatuna05/deepseek-chan-for-codex-kr/archive/refs/heads/main.zip)** → 압축 풀기 → **`Codex_실행.command`** 더블클릭
-2. 첫 실행에 Electron을 한 번 내려받아요. 캐릭터가 나타나면 Codex에서 평소처럼 작업을 시작해 보세요.
-3. 메뉴 막대 **🐳** 에서 크기와 옷을 바꾸거나 잠시 숨길 수 있어요. 다음부터는 사용자 응용 프로그램 폴더의 **딥시크짱**을 여세요.
+[ZIP 받기](https://github.com/novatuna05/deepseek-chan-for-codex-kr/archive/refs/heads/main.zip) → 압축을 모두 풀고 사용 중인 운영체제에 맞는 파일을 두 번 클릭하세요.
+
+| 운영체제 | 실행 파일 | 메뉴 |
+| --- | --- | --- |
+| Windows 10·11 x64 / ARM64 · 실험 단계 | `Codex_Windows.cmd` | 알림 영역의 딥시크짱 아이콘 우클릭 |
+| macOS Apple Silicon / Intel | `Codex_실행.command` | 메뉴 막대의 🐳 |
+
+첫 실행 때 Electron을 내려받아요. Codex에서 평소처럼 작업을 시작하면 딥시크짱이 바탕화면에서 반응해요.
 
 [설치·조작·개인정보·삭제 안내](codex/README.md) · [ChatGPT 웹도 연결하기](codex/chrome/README.md)
 
-맥용 비공식 포크입니다. Codex를 수정하지 않고 로컬 작업 기록의 상태만 읽어요. 추가 API 키와 DeepSeek Harness 설치가 필요 없어요. Codex 기록 형식이 바뀌면 연동이 멈출 수 있습니다.
+Codex를 수정하지 않고 로컬 작업 기록의 상태만 읽어요. 추가 API 키와 DeepSeek Harness 설치는 필요 없어요. Codex 기록 형식이 바뀌면 연동이 멈출 수 있습니다.
 
 ---
 

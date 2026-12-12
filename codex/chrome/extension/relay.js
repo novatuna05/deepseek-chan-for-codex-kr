@@ -5,9 +5,11 @@ const active = new Map();
 const running = new Set(['thinking', 'working']);
 const terminal = new Set(['idle', 'done', 'error']);
 let host = null, tick = null, closeTimer = null;
-function badge(ok) {
+function badge(ok, reason = '') {
   chrome.action.setBadgeText({text:ok ? '' : '!'});
-  chrome.action.setTitle({title:ok ? '딥시크짱 · 맥 연결됨 · 클릭해서 인사하기' : '웹 연결을 확인해 주세요. Mac에서 웹_연동_등록.command를 실행한 뒤 다시 시도해 주세요.'});
+  const retry = 'Windows는 install.cmd, Mac은 웹_연동_등록.command를 실행한 뒤 아이콘을 클릭해 주세요.';
+  chrome.action.setTitle({title:ok ? '딥시크짱 · 상태 파일 기록 성공 · 클릭해서 인사하기' :
+    (reason || '연결 프로그램을 시작할 수 없어요.') + ' ' + retry});
 }
 function emit(state) {
   clearTimeout(closeTimer);
@@ -16,7 +18,7 @@ function emit(state) {
     try { opened = chrome.runtime.connectNative('kr.deepseekchan.codex'); }
     catch { badge(false); return; }
     host = opened;
-    opened.onMessage.addListener(reply => { if (host === opened) badge(reply?.ok === true); });
+    opened.onMessage.addListener(reply => { if (host === opened) badge(reply?.ok === true, '상태 파일을 쓸 수 없어요. 사용자 폴더의 권한을 확인해 주세요.'); });
     opened.onDisconnect.addListener(() => {
       const failed = !!chrome.runtime.lastError;
       if (host === opened) {

@@ -66,3 +66,10 @@ test('outfit and reaction filters, silent mode and active handoff', () => {
   assert.ok(!commands(select([done]), select([run]), false).some(([fn]) => fn === 'say'))
   assert.ok(!commands(select([run]), select([run])).some(([fn]) => fn === 'play'))
 })
+test('overlapping web heartbeats and local tool events do not replay the greeting', () => {
+  const web = select([run], { state: 'working', at: now - 3500 })
+  assert.equal(web.source, 'ChatGPT')
+  assert.ok(!commands(web, select([run])).some(([fn]) => fn === 'play'))
+  assert.equal(select([run], { state: 'done', at: now - 100 }).state, 'done')
+  assert.equal(select([run], { state: 'done', at: now - 5100 }).source, 'Codex')
+})

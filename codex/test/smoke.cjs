@@ -2,6 +2,7 @@
 const assert = require('node:assert/strict')
 const { DatabaseSync } = require('node:sqlite')
 const path = require('node:path')
+const fs = require('node:fs')
 const { setTimeout: delay } = require('node:timers/promises')
 const { text } = require('../../assets/dsc-lines.json')
 async function until(check, label, ms = 8000) {
@@ -44,6 +45,16 @@ module.exports = async ({ app, win, activity, dataDir, show, hide, poll, status 
     db.exec("UPDATE thread_turns SET status='failed',completed_at=unixepoch()")
     poll()
     await until(async () => await bubble() === text.error, 'error')
+    db.exec("UPDATE thread_turns SET status='interrupted'")
+    const relay = state => {
+      fs.writeFileSync(path.join(dataDir, 'web-state.json'), JSON.stringify({ state, at: Date.now() }))
+      poll()
+    }
+    relay('thinking')
+    await until(async () => await bubble() === text.start, 'web start')
+    relay('done')
+    await until(async () => await bubble() === text.done, 'web result')
+    console.log('PASS local web-state file to pet')
     hide()
     await until(() => !win.isVisible(), 'hidden')
     show()

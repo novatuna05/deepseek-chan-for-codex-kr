@@ -1,13 +1,15 @@
 // In-process transport for pet/main.cjs. Nothing listens on a TCP port, and
 // the isolated renderer has no access to the Codex profile or Node APIs.
-const { app, Menu, Tray, nativeImage, screen, dialog } = require('electron')
+const electron = require('electron')
+const { app, Menu, screen, dialog } = electron
+const { createTray } = require('./tray.cjs')
 const path = require('node:path')
 const fs = require('node:fs')
 const { Activity, active } = require('./activity.cjs')
 const { commands, cleanOutfit } = require('./reactions.cjs')
 
 const testing = process.argv.includes('--codex-smoke')
-const dataDir = testing ? fs.mkdtempSync(path.join(app.getPath('temp'), 'dsc-check-'))
+const dataDir = testing ? fs.mkdtempSync(path.join(process.env.DSC_SMOKE_TEMP || app.getPath('temp'), 'dsc-check-'))
   : path.join(app.getPath('appData'), 'DeepSeekChan Codex')
 const profile = path.join(dataDir, 'profile')
 fs.mkdirSync(profile, { recursive: true, mode: 0o700 })
@@ -42,6 +44,7 @@ function show() {
 }
 function hide() {
   visible = false
+  activity.close()
   send({ type: 'hide' })
   refresh()
 }
@@ -50,7 +53,7 @@ function refresh(current = previous) {
   if (!tray) return
   const headline = !ready ? '캐릭터 불러오는 중…' : !visible ? '잠시 숨겼어요'
     : (current?.source ? current.source + ' · ' : '') + (names[current?.state] || '대기 중')
-  const note = activity.connected ? 'Codex 연결됨' : 'Codex 기록 대기 중'
+  const note = !visible ? '상태 확인 일시 정지' : activity.connected ? 'Codex 연결됨' : 'Codex 기록 대기 중'
   const signature = [headline, note, showText, visible, ready].join('/')
   if (signature === lastMenu) return
   lastMenu = signature
@@ -74,7 +77,7 @@ function refresh(current = previous) {
 }
 
 function poll() {
-  if (!visible || !ready) return
+  if (quitting || !visible || !ready) return
   const current = activity.poll()
   refresh(current)
   const now = Date.now()
@@ -87,7 +90,7 @@ function poll() {
   if (repeated && (active(current.state) || previous.at === current.at)) return
   const talk = !active(current.state) || !active(previous?.state) || now - lastTool >= 5000
   command(commands(current, previous, showText && talk))
-  if (active(current.state) && (talk && current.state === 'working' || !active(previous?.state))) lastTool = now
+  if (active(current.state) && talk && (current.state === 'working' || !active(previous?.state))) lastTool = now
   previous = current
 }
 
@@ -131,6 +134,23 @@ function receive(message) {
   }
 }
 
+let quitting = false
+function stop() {
+  quitting = true
+  clearInterval(timer)
+  clearTimeout(watchdog)
+  activity.close()
+  tray?.destroy()
+  tray = null
+}
+
+function fail(message) {
+  stop()
+  if (testing) console.error(message)
+  else dialog.showErrorBox('딥시크짱', message)
+  app.exit(1)
+}
+
 function start(dispatch, win) {
   send = dispatch
   // The companion uses local files only. Block web requests and device prompts.
@@ -141,23 +161,20 @@ function start(dispatch, win) {
     (_request, callback) => callback({ cancel: true }))
   send({ type: 'perf', textureQuality: 'balanced', renderScale: 'balanced', fpsMode: 'adaptive' })
   send({ type: 'avatar' })
-  if (!testing) {
-    tray = new Tray(nativeImage.createEmpty())
-    tray.setTitle('🐳')
-    refresh()
-    app.on('second-instance', show)
-  }
+  tray = createTray(electron, () => { if (ready) { if (visible) hide(); else show() } })
+  refresh()
+  app.on('second-instance', show)
+  // A crashed transparent window cannot be reached from the taskbar.
+  win.webContents.once('render-process-gone', (_event, details) => {
+    if (quitting || details.reason === 'clean-exit') return
+    fail('펫 창이 예기치 않게 닫혔어요. 딥시크짱을 다시 실행해 주세요.')
+  })
   timer = setInterval(poll, 1000)
   watchdog = setTimeout(() => {
     if (ready) return
-    if (!testing) dialog.showErrorBox('딥시크짱', '캐릭터를 불러오지 못했어요. 저장소 전체를 내려받았는지 확인해 주세요.')
-    app.exit(1)
+    fail('캐릭터를 불러오지 못했어요. 저장소 전체를 내려받았는지 확인해 주세요.')
   }, 45000)
-  app.on('before-quit', () => {
-    clearInterval(timer)
-    activity.close()
-    tray?.destroy()
-  })
+  app.once('before-quit', stop)
   if (testing) require('./test/smoke.cjs')({ app, win, activity, dataDir, show, hide, poll,
     status: () => ({ ready, visible, current: previous?.state }) })
 }

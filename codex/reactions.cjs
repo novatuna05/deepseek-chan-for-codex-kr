@@ -22,7 +22,7 @@ function commands(current, previous, showText = true) {
     say(text.hello, 4800)
     send('play', 'sway', 2300)
   } else if (active(state)) {
-    const started = !active(previous?.state) || previous.source !== current.source
+    const started = !active(previous?.state)
     if (started) {
       send('setExp', 'loading', true)
       send('setMood', 'work')

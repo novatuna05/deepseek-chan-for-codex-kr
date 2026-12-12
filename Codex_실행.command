@@ -20,6 +20,10 @@ if [[ ! -f "$PWD/assets/model/model.moc3" || ! -f "$PWD/codex/host.cjs" ]]; then
   echo '저장소 전체를 내려받은 뒤 그 안에서 실행해 주세요.' >&2
   exit 1
 fi
+if [[ -e "$cache" && ! -x "$electron" ]]; then
+  echo "Electron 캐시가 불완전해요. 이 폴더를 다른 곳으로 옮기고 다시 실행하세요. $cache" >&2
+  exit 1
+fi
 if [[ ! -x "$electron" ]]; then
   echo '첫 실행에 필요한 Electron을 준비하고 있어요. 약 120MB입니다.'
   /bin/mkdir -p "$base"
@@ -38,7 +42,10 @@ if [[ ! -x "$electron" ]]; then
   trap - EXIT
 fi
 if [[ "${1:-}" == --test ]]; then
-  exec "$electron" "$PWD/pet" --codex-companion --codex-smoke
+  test_dir=$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/chan-test.XXXXXXXX")
+  trap '/bin/rm -r -- "$test_dir"' EXIT
+  DSC_SMOKE_TEMP="$test_dir" "$electron" "$PWD/pet" --codex-companion --codex-smoke
+  exit $?
 fi
 if [[ "${1:-}" == --foreground ]]; then
   exec "$electron" "$PWD/pet" --codex-companion
@@ -54,7 +61,7 @@ fi
 for part in pet assets; do
   /usr/bin/ditto "$PWD/$part" "$run/$part"
 done
-/bin/cp "$PWD"/codex/{activity,host,reactions}.cjs "$run/codex/"
+/bin/cp "$PWD"/codex/{activity,host,reactions,tray}.cjs "$run/codex/"
 /bin/cp "$PWD"/{NOTICE.md,LICENSE} "$run/"
 source "$PWD/codex/macos-launcher.zsh"
 install_chan_launcher

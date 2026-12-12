@@ -41,7 +41,9 @@ function selectActivity(rows, web, now) {
   if (web && Number.isSafeInteger(web.at) && web.at <= now + 1000) {
     const { state, at } = web
     if (state === 'hello' && at > now - 3800) return { source: 'ChatGPT', state, at }
-    if (active(state) && at > now - 12_000) live.push({ source: 'ChatGPT', state, tool: '', at, start: at })
+    // While Chrome is streaming, its heartbeat must not alternate with every
+    // Codex item. Resume the most recent local job after the web result.
+    if (active(state) && at > now - 12_000) return { source: 'ChatGPT', state, tool: '', at }
     if ((state === 'done' || state === 'error') && at > now - 5000) finished.push({ source: 'ChatGPT', state, at })
   }
   const newest = list => list.sort((a, b) => b.at - a.at)[0]

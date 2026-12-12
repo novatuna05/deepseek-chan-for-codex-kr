@@ -66,7 +66,10 @@ const placer = createPlacer(() => win, { width: WIN_W, height: WIN_H,
 // 지금 회차 번호(창 안 캐릭터가 펫 창을 열 때마다 올림). 보이기·숨기·붙기 알림에 붙여, 이전 회차 알림과 섞이지 않게 함
 let seq
 /** 호스트로 메시지 보내기 (회차 번호가 있으면 seq 를 붙임, 연결이 끊겼으면 버림) */
-const toHost = (message) => { if (codex) return codex.receive(message); if (socket && !socket.destroyed) socket.write(JSON.stringify(seq === undefined ? message : { ...message, seq }) + '\n') }
+const toHost = (message) => {
+  if (codex) return codex.receive(message)
+  if (socket && !socket.destroyed) socket.write(JSON.stringify(seq === undefined ? message : { ...message, seq }) + '\n')
+}
 // 진단 기록: 펫 창의 경고·오류는 호스트를 거쳐 DSH 창 콘솔에 나온다. 같은 내용은 한 번만, 서로 다른 내용은 100개까지
 const LOG_LIMIT = 500, sentLogs = new Set()
 /**
