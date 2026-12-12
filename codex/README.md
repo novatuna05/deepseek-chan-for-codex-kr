@@ -15,7 +15,7 @@
 
 화면 오른쪽 아래에 캐릭터가 뜨면 평소처럼 Codex에서 작업을 시작해 보세요. 작업이 끝나면 완료 또는 오류 반응을 보여 줘요. 작업을 중단하면 대기로 돌아가요. [ChatGPT 웹에서도 반응하게 하려면 Chrome 연결을 추가하세요.](chrome/README.md)
 
-> macOS Apple Silicon에서 실제 펫 창을 확인했어요. Windows용 실행기와 Chrome 연결은 실험 단계입니다. Windows 및 Intel Mac 실기, 여러 모니터의 배율 전환은 아직 검증하지 못했어요. 이 저장소의 실행기는 별도 코드 서명이나 공증을 받지 않았어요.
+> macOS Apple Silicon과 Windows 11 x64(NucBox EVO-X2)에서 펫 창을 확인했어요. Windows에서는 실행기 스모크 테스트로 작업 상태·시간·제목 보호, 여러 채팅과 숨기기·복원을 확인했어요. Windows ARM64, Intel Mac, 여러 모니터의 배율 전환 및 Chrome 확장의 실제 브라우저 연동은 아직 검증하지 못했어요. 이 저장소의 실행기는 별도 코드 서명이나 공증을 받지 않았어요.
 
 ## 조작하기
 

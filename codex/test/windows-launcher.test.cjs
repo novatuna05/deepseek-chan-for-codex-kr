@@ -31,7 +31,8 @@ test('pinned x64 and arm64 runtime is verified before extraction and atomic inst
   assert.match(source, /https:\/\/github\.com\/electron\/electron\/releases\/download\/v/)
   assert.match(source, /AllowAutoRedirect = \$false/)
   assert.match(source, /\$uri\.Scheme -ne 'https'/)
-  const fences = ['Get-FileHash -LiteralPath $zip -Algorithm SHA256', '::ExtractToDirectory(',
+  assert.doesNotMatch(source, /Get-FileHash/i)
+  const fences = ['[Security.Cryptography.SHA256]::Create()', 'ComputeHash($fileStream)', '$digest -ne $sha', '::ExtractToDirectory(',
     '::Move($out,$cache)', '::ReadAllText($marker)', '[Diagnostics.Process]::Start(']
   let previous = -1
   for (const fence of fences) {
@@ -45,7 +46,17 @@ test('pinned x64 and arm64 runtime is verified before extraction and atomic inst
 test('Windows launcher passes both smoke flags and returns the child exit code, offline',
   { skip: process.platform !== 'win32' }, t => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), '딥시크 & [test] (!) %X% '))
-    t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 }))
+    // Remove only the temporary fixture. Explicit child-first cleanup avoids a
+    // native recursive rm crash on some Windows Node versions.
+    function removeFixture(dir) {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const child = path.join(dir, entry.name)
+        if (entry.isDirectory()) removeFixture(child)
+        else fs.unlinkSync(child)
+      }
+      fs.rmdirSync(dir)
+    }
+    t.after(() => removeFixture(root))
     function write(name, data) {
       const file = path.join(root, name)
       fs.mkdirSync(path.dirname(file), { recursive: true })

@@ -65,7 +65,12 @@ rem The pinned SHA-256 values come from v45.7.0/SHASUMS256.txt on GitHub.
   "        }" ^
   "      } finally { $client.Dispose() }" ^
   "      if (![IO.File]::Exists($zip)) { throw 'Too many GitHub redirects. Check your network.' }" ^
-  "      if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $sha) { throw 'SHA-256 mismatch. Download rejected. Check your network and try again.' }" ^
+  "      $fileStream = [IO.File]::OpenRead($zip);" ^
+  "      try {" ^
+  "        $hasher = [Security.Cryptography.SHA256]::Create();" ^
+  "        try { $digest = [BitConverter]::ToString($hasher.ComputeHash($fileStream)).Replace('-','') } finally { $hasher.Dispose() }" ^
+  "      } finally { $fileStream.Dispose() }" ^
+  "      if ($digest -ne $sha) { throw 'SHA-256 mismatch. Download rejected. Check your network and try again.' }" ^
   "      Add-Type -AssemblyName System.IO.Compression.FileSystem;" ^
   "      [IO.Compression.ZipFile]::ExtractToDirectory($zip,$out);" ^
   "      if (![IO.File]::Exists([IO.Path]::Combine($out,'electron.exe'))) { throw 'Incomplete Electron archive.' }" ^
