@@ -61,7 +61,7 @@ fi
 for part in pet assets; do
   /usr/bin/ditto "$PWD/$part" "$run/$part"
 done
-/bin/cp "$PWD"/codex/{activity,host,reactions,tray}.cjs "$run/codex/"
+/bin/cp "$PWD"/codex/{activity,host,reactions,status,tray}.cjs "$run/codex/"
 /bin/cp "$PWD"/{NOTICE.md,LICENSE} "$run/"
 source "$PWD/codex/macos-launcher.zsh"
 install_chan_launcher

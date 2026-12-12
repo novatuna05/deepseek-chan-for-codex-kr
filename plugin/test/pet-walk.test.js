@@ -20,6 +20,9 @@ const between = (start, end) => {
 }
 const api = walkApi
 const plain = (value) => JSON.parse(JSON.stringify(value))
+// The same canvas offset is used when moving, dragging and recovering a window.
+const placementSource = between('      const petOffset =', '      const PET_URL =')
+const recoverySource = placementSource + between('      const startRecoverFade =', '      const walkBack =')
 
 // 화면 기하 mock: 실제 Electron/모니터 없이 DIP 사각형만 계산한다. 실기기 검증이 아니다.
 const area = (l, t, r, b) => ({ l, t, r, b })
@@ -28,6 +31,88 @@ const visible = (a, screenX, screenY, width, height) => {
   const c = plain(api.walkClipInset({ area: a, screenX, screenY, width, height }))
   return { l: screenX + c.left, r: screenX + width - c.right, t: screenY + c.top, b: screenY + height - c.bottom, c }
 }
+
+// Exercise the actual placement, resize and hitbox logic before Electron reports its new innerHeight.
+function footerFixture() {
+  const element = { offsetWidth: 304, offsetHeight: 70, style: {}, hidden: false }
+  const sent = [], moves = []
+  let resize
+  const ctx = vm.createContext({
+    W: 300, H: 300, visW: 110, PET_BUBBLE: 150, PET_K_MIN: 0.45, PET_K_MAX: 4,
+    innerWidth: 324, innerHeight: 520, screen: { availWidth: 1280, availHeight: 800, availLeft: 0, availTop: 0 },
+    document: { getElementById: () => element }, life: { own: x => x },
+    ResizeObserver: class { constructor(fn) { resize = fn } observe() {} },
+    PET: { send: msg => sent.push(plain(msg)), move: (x, y) => moves.push({ x, y }) },
+    drag: {}, petTracking: false, petPanelOpen: false, petBodyAway: () => false, petPanelBox: b => b,
+    petDisplay: {}, petWin: {}, petWinSize: {}, petBox: '', walk: {}, walking: () => false, lastPlaceKey: '', applyWalkOpacity() {},
+  })
+  const run = expr => vm.runInContext(expr, ctx)
+  run(between('      const footer =', '      const PET_URL =') +
+    between('      const bodyRect =', '      const easeOut =') +
+    between('      const area = ()', '      const screenOf =') +
+    between('      const movePet =', '      let renderOn =') +
+    between('      const placePetWindow =', '      const walkClipSpec =') +
+    between('      function petKFit(', '      function petClampK('))
+  const measure = (h, w = 304) => resize([{ borderBoxSize: [{ inlineSize: w, blockSize: h }] }])
+  const place = pose => {
+    ctx.pose = pose
+    run('syncFooterSize(); { const p = keepIn(pose); placePetWindow(p, p.k, false) }')
+    return { fit: sent.findLast(m => m.type === 'fit'), hit: sent.findLast(m => m.type === 'hitbox').box, win: moves.at(-1) }
+  }
+  return { ctx, element, moves, sent, place, measure }
+}
+
+test('발밑 목록을 늘리거나 줄여도 발·클릭 영역은 고정되고 바뀐 크기만 요청한다', () => {
+  const f = footerFixture(), p = { x: 310, y: 150, k: 1 }
+  for (const h of [70, 138, 186, 234, 70]) {
+    f.measure(h)
+    const { fit, hit, win } = f.place(p)
+    assert.deepEqual(fit, { type: 'fit', w: 324, h: 450 + h })
+    assert.equal(win.y + hit.b, 450)
+    assert.equal(f.element.style.top, hit.b + 'px', '발밑 카드는 클릭 영역 바깥에 놓음')
+    f.ctx.innerHeight = fit.h
+    f.place(p)
+  }
+  assert.equal(f.moves.length, 1)
+  assert.equal(f.sent.filter(m => m.type === 'fit').length, 5)
+  assert.equal(f.sent.filter(m => m.type === 'hitbox').length, 1)
+})
+
+test('드래그와 숨김 중에는 기존 크기 유지, 화면 아래에서는 필요한 만큼만 위로 보정', () => {
+  const f = footerFixture(), p = { x: 310, y: 420, k: 1 }
+  assert.equal(f.place(p).win.y, 270)
+  f.ctx.petTracking = true
+  f.measure(234)
+  assert.equal(f.place(p).fit.h, 520)
+  assert.equal(f.element.hidden, true)
+  f.measure(0, 0)
+  f.ctx.petTracking = false
+  const { win, hit, fit } = f.place(p)
+  assert.equal(win.y + hit.b + 234, 800)
+  assert.equal(fit.h, 684)
+  assert.equal(f.element.hidden, false)
+  f.measure(70)
+  assert.equal(f.place(p).win.y, 270, '목록이 짧아지면 원래 자리 복원')
+})
+
+test('작은 펫도 폭 304를 확보하고 큰 펫은 해당 모니터 안에서만 일시적으로 축소', () => {
+  const f = footerFixture()
+  f.ctx.petDisplay.displays = [{ workArea: { x: -1280, y: -100, width: 1280, height: 700 } }]
+  f.ctx.innerWidth = 304
+  f.measure(234)
+  const small = f.place({ x: -1280, y: 400, k: 0.45 })
+  assert.equal(small.fit.w, 304)
+  assert.equal(small.win.x, -1280)
+  assert.equal(small.win.y + small.fit.h, 600)
+  const p = { x: -800, y: 0, k: 1.6 }
+  const large = f.place(p)
+  assert.equal(large.fit.h, 700)
+  assert.equal(large.win.y + large.hit.b + 234, 600)
+  f.measure(70)
+  const restored = f.place(p)
+  assert.equal(restored.fit.w, 504)
+  assert.equal(restored.win.y + restored.hit.b, 480)
+})
 
 test('표시장치 workArea: 음수 원점·150% DIP·창 밖 오류를 구분한다', () => {
   assert.deepEqual(plain(api.walkDisplayArea({ workArea: { x: -1920, y: -120, width: 1920, height: 1040 } })), area(-1920, -120, 0, 920))
@@ -157,7 +242,7 @@ test('산책 중 표시장치 제거·workArea 변경: 완전 투명 + 새 안�
   let now = 1000, frames = []
   const ctx = vm.createContext({
     ...api,   // character/pet-walk.ts 순수 함수 (index.ts가 import하는 이름 그대로)
-    performance: { now: () => now }, W: 300, H: 300, visW: 100, PET: true, innerWidth: 300, innerHeight: 450,
+    performance: { now: () => now }, W: 300, H: 300, visW: 100, PET: true, innerWidth: 300, innerHeight: 450, footerH: 0,
     setTimeout: () => 1, clearTimeout: () => {}, requestAnimationFrame: (fn) => frames.push(fn), place: () => {},
   })
   vm.runInContext(`
@@ -169,7 +254,7 @@ test('산책 중 표시장치 제거·workArea 변경: 완전 투명 + 새 안�
       base: { k: 1, x: 100, y: 200 }, displayId: '1', displayRequest: 1, alpha: 1, opacityApplied: false, returnFade: 0, recoverTimer: 0 };
     const petDisplay = { id: '1', area: { l: 0, t: 0, r: 1920, b: 1080 }, scaleFactor: 1, request: 1, answered: 1, at: 1000 };
   `, ctx)
-  vm.runInContext(between('      const startRecoverFade =', '      const walkBack =') + `
+  vm.runInContext(recoverySource + `
     globalThis.applyDisplay = applyPetDisplay;
     globalThis.startRecoverFade = startRecoverFade;
   `, ctx)
@@ -228,7 +313,8 @@ test('PET 복귀 faceTo: 양방향 모두 실제 이동 방향을 본다 (기존
 test('표시장치 추가 알림만으로는 산책 중 출발 monitor를 바꾸지 않는다 (topology 통합)', () => {
   const ctx = vm.createContext({
     ...api,   // character/pet-walk.ts 순수 함수 (index.ts가 import하는 이름 그대로)
-    performance: { now: () => 1000 }, W: 300, H: 300, visW: 100, PET: true, innerWidth: 300, innerHeight: 450,
+    performance: { now: () => 1000 }, W: 300, H: 300, visW: 100, PET: true, innerWidth: 300, innerHeight: 498, footerH: 48,
+    petPanelOpen: false, petTracking: false, PET_BUBBLE: 150, screen: { availHeight: 1040 },
     setTimeout: () => 1, clearTimeout: () => {}, requestAnimationFrame: () => {}, place: () => {},
   })
   vm.runInContext(`
@@ -240,7 +326,7 @@ test('표시장치 추가 알림만으로는 산책 중 출발 monitor를 바꾸
       base: { k: 1, x: 100, y: 200 }, displayId: '1', displayRequest: 1, alpha: 1, opacityApplied: false, returnFade: 0, recoverTimer: 0, safeHold: false, faceDir: null, recover: null };
     const petDisplay = { id: '1', area: { l: 1280, t: 0, r: 3200, b: 1040 }, scaleFactor: 1, request: 1, answered: 1, at: 1000 };
   `, ctx)
-  vm.runInContext(between('      const startRecoverFade =', '      const walkBack =') + `
+  vm.runInContext(recoverySource + `
     globalThis.applyDisplay = applyPetDisplay;
     globalThis.startRecoverFade = startRecoverFade;
   `, ctx)
@@ -258,6 +344,7 @@ test('표시장치 추가 알림만으로는 산책 중 출발 monitor를 바꾸
   ])`)
   assert.equal(run('walk.phase'), 'recover')
   assert.equal(run('walk.area.r'), 5120)
+  assert.equal(run('walk.recover.y'), run('Math.round(free.y - 150)'), '표시줄을 더해도 캔버스와 드래그 기준점이 일치')
 })
 
 test('main display → PET.on → startWalk 타이머 통합: top-level request가 answered를 갱신해 실제 출발한다', () => {
@@ -275,7 +362,7 @@ test('main display → PET.on → startWalk 타이머 통합: top-level request�
     petDisplay: { id: '', area: null, scaleFactor: 0, request: 0, answered: 0, at: 0 },
     shown: { k: 1, x: 100, y: 200 }, free: { on: true, x: 100, y: 200, k: 1, anim: null, applied: true },
   })
-  vm.runInContext(`let fleeX = 0, lastPlaceKey = '';`, ctx)
+  vm.runInContext(`let fleeX = 0, lastPlaceKey = ''; const footerH = 0;` + placementSource, ctx)
   vm.runInContext(between('      const requestPetDisplay =', '      let touchHold ='), ctx)
   vm.runInContext(between('      const WALK_SPEED', '      const startWalk = () =>'), ctx)
   vm.runInContext(between('      const startWalk = () =>', '      walkCheck = (now) =>') + `

@@ -207,6 +207,33 @@ export function createCharacter({ base, life, pet = null, prefs: initialPrefs = 
       // PET: 이 코드가 바깥 펫 창 안에서 도는 중 (preload가 window.dscPet을 넣어 줌). 좌표 = 화면 px, 창이 캐릭터를 따라 움직임.
       // link: 창 안 캐릭터 쪽에서 펫 창이 열려 있으면 캐릭터를 숨기고, 반응(말·몸짓·표정)을 플러그인 호스트를 거쳐 펫 창으로 보냄.
       const PET = pet;
+      // 일부 독립 펫 창은 발밑에 별도 표시줄을 둔다. 드래그와 클릭 판정도 같은 기준점을 쓴다.
+      const footer = PET ? document.getElementById("dsc-pet-footer") : null;
+      let footerH = footer?.offsetHeight || 0, footerW = footer?.offsetWidth || 0;
+      let pendingFooter: { w: number; h: number } | null = null;
+      if (footer) {
+        // 표시줄은 행 수가 바뀔 때만 측정한다. 설정·산책 중 display:none이 보낸 0은 무시한다.
+        const observer = life.own(new ResizeObserver(([entry]) => {
+          const box = entry.borderBoxSize[0];
+          const w = Math.ceil(box.inlineSize), h = Math.ceil(box.blockSize);
+          if (w > 0 && h > 0) pendingFooter = w === footerW && h === footerH ? null : { w, h };
+        }), (o) => o.disconnect());
+        observer.observe(footer, { box: "border-box" });
+      }
+      const syncFooterSize = () => {
+        // 끌기 시작 시 main에 넘긴 커서 기준점은 손을 놓기 전까지 바꾸지 않는다.
+        if (!pendingFooter || drag.on || drag.pending || petTracking || petPanelOpen || petBodyAway()) return;
+        footerH = pendingFooter.h; footerW = pendingFooter.w; pendingFooter = null;
+        lastPlaceKey = "";
+      };
+      const petOffset = (k: number) => {
+        // fit을 보내도 innerHeight는 한 프레임 뒤에 바뀐다. 새 창의 발 위치에 바로 맞춰
+        // 행을 더하거나 뺄 때 창을 높이 차이만큼 두 번 움직이지 않는다.
+        const feet = footerH && !petPanelOpen && !petTracking
+          ? Math.min(Math.ceil(H * k) + PET_BUBBLE, screen.availHeight - footerH)
+          : innerHeight - footerH;
+        return { x: (innerWidth - W * k) / 2, y: feet - H * k };
+      };
       const PET_URL = PET ? null : (() => { try { return new URL("../pet/", new URL(BASE, location.href)).href; } catch { return null; } })();
       // 연결 상태·송수신·알림 처리·주기·토글 규칙은 character/pet-link.js. 캐릭터 쪽 동작은 아래 "바깥 펫 창 연결" 구간에서 정의한다
       // (연결이 이 콜백들을 실제로 부르는 것은 모두 정의된 뒤다)
@@ -500,8 +527,24 @@ export function createCharacter({ base, life, pet = null, prefs: initialPrefs = 
        * @param limit 영역 대신 쓸 workArea (펫 산책 복구 뒤 안전 영역). 없으면 area()
        */
       const keepIn = (candidate: Pose, limit?: PetBox) => {
-        const bounds = limit || area(), side = (W - visW) / 2 * candidate.k;
-        return { k: candidate.k, x: Math.min(Math.max(candidate.x, bounds.l - side), bounds.r - W * candidate.k + side), y: Math.min(Math.max(candidate.y, bounds.t - H * candidate.k * 0.05), bounds.b - H * candidate.k * 0.3) };
+        // 창이 나타나기 전이나 모니터를 건너는 중에는 DOM screen이 아직 이전 화면일 수 있다.
+        if (!limit && footer && petDisplay.displays) {
+          const cx = candidate.x + W * candidate.k / 2, cy = candidate.y + H * candidate.k / 2;
+          for (const { workArea: a } of petDisplay.displays) {
+            if (a && cx >= a.x && cx < a.x + a.width && cy >= a.y && cy < a.y + a.height) {
+              limit = { l: a.x, t: a.y, r: a.x + a.width, b: a.y + a.height };
+              break;
+            }
+          }
+        }
+        const bounds = limit || area();
+        // 표시줄이 커져도 사용자가 정한 free의 발 위치·배율은 보존한다. 화면에 필요한 만큼만
+        // 일시적으로 줄이거나 위로 밀고, 행 수가 줄면 본래 자리와 크기로 돌아온다.
+        const k = footer ? Math.min(candidate.k, petKFit(bounds)) : candidate.k;
+        const x = candidate.x + W * (candidate.k - k) / 2, y = candidate.y + H * (candidate.k - k);
+        const side = Math.min((W - visW) / 2 * k, (W * k - footerW) / 2);
+        const bottom = footerH ? bounds.b - H * k - footerH : bounds.b - H * k * 0.3;
+        return { k, x: Math.min(Math.max(x, bounds.l - side), bounds.r - W * k + side), y: Math.min(Math.max(y, bounds.t - H * k * 0.05), bottom) };
       };
       /** 창 좌표 → 화면 좌표 (창 테두리·제목 표시줄 두께를 뺌) */
       const screenOf = (x: number, y: number) => { const border = (outerWidth - innerWidth) / 2; return { x: screenX + border + x, y: screenY + Math.max(0, outerHeight - innerHeight - border) + y }; };
@@ -588,11 +631,15 @@ export function createCharacter({ base, life, pet = null, prefs: initialPrefs = 
        * @param now 지금 시각(ms, performance.now)
        */
       const dockPose = (home: Home, now: number): Pose => {
+        if (pendingFooter) syncFooterSize();
         snapProgress = 0;
         if (drag.on) return { k: free.k, x: drag.x, y: drag.y };
         const walkPose = petWalkPose();
         if (walkPose) return walkPose;
-        if (free.anim) return freeAnimPose(free.anim, home, now);
+        if (free.anim) {
+          const pose = freeAnimPose(free.anim, home, now);
+          return footer ? keepIn(pose) : pose;
+        }
         const currentMode = freeMode();
         if (!PET && free.on && free.mode && free.mode !== currentMode) {
           // 다른 입력 모드에서 저장된 자리(예: 모바일 터치 드래그)는 이 화면에 적용하지 않는다.
@@ -659,7 +706,7 @@ export function createCharacter({ base, life, pet = null, prefs: initialPrefs = 
        * @returns 캔버스의 창 안 좌표 { x, y }
        */
       const movePet = (pose: Pose) => {
-        const cx = (innerWidth - W * pose.k) / 2, cy = innerHeight - H * pose.k;
+        const { x: cx, y: cy } = petOffset(pose.k);
         const winX = Math.round(pose.x - cx), winY = Math.round(pose.y - cy);
         if (petTracking) petWin.x = petWin.y = NaN;   // 끝난 뒤 다시 계산한 자리로 옮기게
         else if (winX !== petWin.x || winY !== petWin.y || walk.phase === "recover") {
@@ -761,7 +808,7 @@ export function createCharacter({ base, life, pet = null, prefs: initialPrefs = 
         const { x, y } = movePet(dock);
         applyWalkOpacity(walkNow);
         // 창 크기를 캐릭터에 맞춘다 (배율 상한이 없으므로 화면에 들어가는 만큼 창도 커진다)
-        const needW = Math.ceil(W * k) + 24, needH = Math.ceil(H * k) + PET_BUBBLE;
+        const needW = Math.max(Math.ceil(W * k) + 24, footerW), needH = Math.ceil(H * k) + PET_BUBBLE + footerH;
         // 설정 패널이 열려 있으면 패널이 들어갈 만큼은 창을 키운다 (캐릭터는 아래 가운데 그대로)
         const panelW = petPanelOpen && petPanel ? Math.ceil(petPanel.offsetWidth) + 24 : 0;
         const panelH = petPanelOpen && petPanel ? Math.ceil(petPanel.offsetHeight) + 24 : 0;
@@ -777,6 +824,12 @@ export function createCharacter({ base, life, pet = null, prefs: initialPrefs = 
         }
         // 클릭을 받을 몸 영역(창 안 좌표)을 펫 프로세스에 알려 줌. 커서가 이 안에 있는지는 펫 프로세스가 직접 확인 (산책·도망 중엔 없음)
         const bodyBox = bodyRect(x, y, k), body = petBodyAway() ? null : { l: Math.round(bodyBox.l), t: Math.round(bodyBox.t), r: Math.round(bodyBox.r), b: Math.round(bodyBox.b) };
+        if (footer) {
+          const hide = !body || petPanelOpen || !!pendingFooter;
+          if (footer.hidden !== hide) footer.hidden = hide;
+          const top = Math.round(bodyBox.b) + "px";
+          if (!hide && footer.style.top !== top) footer.style.top = top;
+        }
         const hitBox = petPanelBox(body);   // 설정 패널이 열려 있으면 패널 영역도 클릭을 받는다
         const sig = JSON.stringify(hitBox);
         if (sig !== petBox) { petBox = sig; PET!.send({ type: "hitbox", box: hitBox }); }
@@ -1897,7 +1950,7 @@ export function createCharacter({ base, life, pet = null, prefs: initialPrefs = 
         const safe = walkSafePose({ area: walk.area, x: baseX, y: baseY, k, canvasW: W, canvasH: H, bodyW: visW * k });   // 복구 뒤엔 보통 체형으로 돌아오므로 정상 몸 폭 기준
         free.anim = null; free.on = true; free.x = safe.x; free.y = safe.y; free.k = safe.k; free.applied = true;
         // 목표 native 창 자리 (movePet과 같은 계산). 실제 bounds가 이 값에 오면 fade-in.
-        const cx = (innerWidth - W * safe.k) / 2, cy = innerHeight - H * safe.k;
+        const { x: cx, y: cy } = petOffset(safe.k);
         walk.recover = { x: Math.round(safe.x - cx), y: Math.round(safe.y - cy), width: innerWidth, height: innerHeight };
         try { place(); } catch (error) { log.debug("산책 복구 배치 실패:", error); }   // 즉시 이동 지시 → main onPlace가 실제 bounds 회신
         walk.recoverTimer = setTimeout(() => { if (walk.phase === "recover") startRecoverFade(); }, 1200);
@@ -2533,7 +2586,7 @@ export function createCharacter({ base, life, pet = null, prefs: initialPrefs = 
         if (PET) {   // 펫 창을 직접 끌 때도 창은 펫 프로세스가 커서를 읽는 즉시 옮김 (이벤트 → 페이지 계산 → 되돌려 받는 왕복은 몇 프레임 늦고 끊김)
           petGrab = { x: pending.ox, y: pending.oy }; petTracking = true;
           drag.x = px - pending.ox; drag.y = py - pending.oy; drag.samples = [[now, px, py]];
-          PET.send({ type: "track", on: true, grab: petGrab, off: { x: (innerWidth - W * free.k) / 2, y: innerHeight - H * free.k } });
+          PET.send({ type: "track", on: true, grab: petGrab, off: petOffset(free.k) });
         }
       };
       /**
@@ -2716,10 +2769,14 @@ export function createCharacter({ base, life, pet = null, prefs: initialPrefs = 
         if (!wheelResizes(e)) return;
         e.preventDefault(); e.stopPropagation();   // 캐릭터 위에서는 대화 스크롤 대신 크기 조절
         if (drag.on || free.anim || walk.phase || fleeX !== 0) return;
-        const kMin = PET ? PET_K_MIN : SHOW_K, kMax = PET ? PET_K_MAX : Math.min(1.25, (innerHeight * 0.45) / visH);
+        const kMin = PET ? PET_K_MIN : SHOW_K, kMax = PET ? (footerH ? petKFit() : PET_K_MAX) : Math.min(1.25, (innerHeight * 0.45) / visH);
         const fromK = Math.min(free.k, kMax), k = Math.min(kMax, Math.max(kMin, fromK * Math.exp(-e.deltaY * 0.0012)));
         if (k === fromK) return;
-        if (PET) { free.x += W * (fromK - k) / 2; free.y += H * (fromK - k); }   // 창 안은 비율 자리(몸 가운데·아래 끝)라 그대로 둬도 아래 가운데 기준
+        if (PET) {
+          // 표시줄 때문에 임시로 작아진 상태에서도 원래 발 위치를 기준으로 크기를 바꾼다.
+          const delta = (footer ? free.k : fromK) - k;
+          free.x += W * delta / 2; free.y += H * delta;
+        }
         free.k = k;
         if (!PET) saveFree(false);
         else { petRememberRatio(petRatio()); petSyncMenu(); renderPetPanel(); }   // 펫 창: 메뉴·패널과 같은 배율을 함께 쓴다
@@ -2731,8 +2788,11 @@ export function createCharacter({ base, life, pet = null, prefs: initialPrefs = 
       const PET_OUTFIT_ROWS = OUTFIT_ITEMS.map((item) => [item.key, item.ko]);
       const PET_BODY_ROWS = BODY_TYPES.map((body) => [body.key, body.ko]);
       /** 펫 창이 화면에 들어가며 그릴 수 있는 최대 배율 */
-      function petKFit() {
-        return Math.min(PET_K_MAX, (screen.availHeight - PET_BUBBLE) / H, (screen.availWidth - 40) / W);
+      function petKFit(bounds?: PetBox) {
+        const height = bounds ? bounds.b - bounds.t : screen.availHeight;
+        const width = bounds ? bounds.r - bounds.l : screen.availWidth;
+        const fit = Math.min(PET_K_MAX, (height - PET_BUBBLE - footerH) / H, (width - 40) / W);
+        return footer ? Math.max(PET_K_MIN, fit) : fit;
       }
       /**
        * 펫 창 배율을 최소 배율~화면에 들어가는 최대 배율로 제한
@@ -3112,9 +3172,10 @@ export function createCharacter({ base, life, pet = null, prefs: initialPrefs = 
             if (petGrab) petGrab = { x: petGrab.x * kApply / kFrom, y: petGrab.y * kApply / kFrom };
           }
           const pose = { k: free.k, x: free.x, y: free.y }, to = { k: kApply, x: message.to.x + W * (kFrom - kApply) / 2, y: message.to.y + H * (kFrom - kApply) };
-          PET.send({ type: "track", on: !!message.follow, grab: petGrab, off: { x: (innerWidth - W * pose.k) / 2, y: innerHeight - H * pose.k } });   // 따라오기: 펫 프로세스가 커서를 따라 창을 옮기고 커서를 보내 줌
+          PET.send({ type: "track", on: !!message.follow, grab: petGrab, off: petOffset(pose.k) });   // 따라오기: 펫 프로세스가 커서를 따라 창을 옮기고 커서를 보내 줌
           drag.on = !!message.follow; drag.x = pose.x; drag.y = pose.y; drag.samples = [[performance.now(), pose.x + (petGrab?.x ?? 0), pose.y + (petGrab?.y ?? 0)]];
-          free.anim = message.follow ? null : { t0: performance.now(), ms: 300, from: pose, to: keepIn(to), snap: false };
+          const initialArea = footer ? walkDisplayArea({ workArea: message.workArea }) ?? undefined : undefined;
+          free.anim = message.follow ? null : { t0: performance.now(), ms: 300, from: pose, to: keepIn(to, initialArea), snap: false };
           until.sweat = message.follow ? Infinity : 0;
           movePet(pose); PET.send({ type: "placed" });
           requestPetDisplay({ x: pose.x + W * pose.k / 2, y: pose.y + H * pose.k * 0.5 });   // 이 창이 실제로 놓인 모니터

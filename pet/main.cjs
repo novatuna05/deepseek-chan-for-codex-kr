@@ -267,7 +267,8 @@ app.whenReady().then(() => {
   win.webContents.on('render-process-gone', (_event, details) => logToHost('error', `pet renderer gone: ${details.reason} (exit code ${details.exitCode})`))
   win.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => logToHost('error', `pet page failed to load: ${errorCode} ${errorDescription} ${validatedURL}`))
   win.webContents.on('devtools-opened', detachDevTools)
-  win.loadURL(`dscpet://assets${OWN}/index.html`)
+  if (codex) win.loadURL(`dscpet://assets${OWN}/codex.html`)
+  else win.loadURL(`dscpet://assets${OWN}/index.html`)
   ipcMain.handle('dsc-config', (event) => (event.sender === win.webContents ? pageConfig() : null))
   ipcMain.on('dsc', (event, message) => {
     if (event.sender !== win.webContents || !message || typeof message.type !== 'string') return
@@ -282,7 +283,7 @@ app.whenReady().then(() => {
       case 'hitbox': box = message.box && ['l', 't', 'r', 'b'].every((side) => Number.isFinite(message.box[side])) ? message.box : null; checkCursor(); return
       // 캐릭터 크기에 맞춰 창 크기 조절 (화면 작업 영역 안으로만 제한). 배율 상한이 없어져 창도 함께 커져야 한다
       case 'fit': {
-        const workArea = screen.getPrimaryDisplay().workAreaSize
+        const workArea = codex ? screen.getDisplayMatching(win.getBounds()).workArea : screen.getPrimaryDisplay().workAreaSize
         const w = Math.min(Math.round(Number(message.w)), workArea.width), h = Math.min(Math.round(Number(message.h)), workArea.height)
         if (!Number.isFinite(w) || !Number.isFinite(h) || w < 80 || h < 80) return
         placer.resize(w, h)   // 크기도 placer 로: 이후 이동(place)이 이 크기를 유지하고, 배율이 다른 모니터에서도 확인함

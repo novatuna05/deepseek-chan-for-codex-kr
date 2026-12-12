@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <title>DeepSeekChan</title>
+  <link rel="stylesheet" href="../character.css">
+  <style>
+    html, body { margin: 0; background: transparent; overflow: hidden }
+    #dsc-pet-footer {
+      position: fixed; left: 50%; bottom: 0; transform: translateX(-50%); width: 304px; height: 70px;
+      pointer-events: none; user-select: none; z-index: 29; display: grid; justify-items: center; align-items: start;
+      font: 500 12px/1.3 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+    }
+    #dsc-pet-footer[data-rows="2"] { height: 138px }
+    #dsc-pet-footer[data-rows="3"] { height: 186px }
+    #dsc-pet-footer[data-rows="4"] { height: 234px }
+    #dsc-pet-footer[hidden], #dsc-pet-footer:not([data-rows]) .pill, #dsc-pet-footer[data-rows="1"] .summary { display: none }
+    .pill {
+      box-sizing: border-box; margin-top: 4px; background: linear-gradient(125deg, #282841fa, #141b31fa);
+      border: 1px solid #bcb4ff70; color: #f5f5ff; border-radius: 17px; width: 284px;
+      padding: 2px 13px; box-shadow: 0 3px 8px #060b2438, inset 0 1px #ffffff0b;
+      animation: enter .18s ease-out;
+    }
+    .summary {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 11px; color: #c9beff; height: 24px; padding-top: 1px;
+    }
+    .count { font-weight: 650 }
+    .extra { color: #b7bedc }
+    .row {
+      --glow: #82e9d2; display: grid; grid-template-columns: 15px minmax(0,1fr) auto; gap: 9px;
+      align-items: center; height: 48px; box-sizing: border-box;
+    }
+    .row + .row { border-top: 1px solid #e1daff1a }
+    .details { min-width: 0; display: grid; gap: 2px }
+    .name { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font-weight: 650; font-size: 13px; letter-spacing: -.18px }
+    .caption { display: flex; gap: 6px; align-items: center; font-size: 11px; white-space: nowrap }
+    .source { color: #c1b4ff; font-weight: 550 }
+    .source:empty { display: none }
+    .source:not(:empty)::after { content: "·"; color: #908ba7; margin-left: 6px }
+    .action { color: #d1d7ee; letter-spacing: -.15px }
+    .time { color: var(--glow); font-variant-numeric: tabular-nums; font-size: 11.5px; white-space: nowrap }
+    .symbol { width: 15px; height: 15px; display: grid; place-items: center; color: var(--glow) }
+    .symbol::before { content: ""; width: 9px; height: 9px; border-radius: 50%;
+      border: 2px solid #b0bff23d; border-top-color: currentColor; border-right-color: currentColor;
+      animation: orbit 1.15s linear infinite }
+    .row[data-state=thinking] { --glow: #d2c6ff }
+    .row[data-state=error] { --glow: #ff9fb9 }
+    .row[data-state=done] .action, .row[data-state=error] .action { color: var(--glow) }
+    .row[data-state=done] .symbol::before, .row[data-state=error] .symbol::before {
+      content: "✓"; font: 700 15px/1 system-ui; width: auto; height: auto; border: 0; animation: none;
+    }
+    .row[data-state=error] .symbol::before { content: "!" }
+    @keyframes orbit { to { transform: rotate(360deg) } }
+    @keyframes enter { from { opacity: 0; transform: translateY(-3px) } }
+    @media (prefers-reduced-motion: reduce) { .pill,.symbol::before { animation: none } }
+  </style>
+</head>
+<body>
+  <div id="dsc-pet-footer" role="status">
+    <div class="pill">
+      <div class="summary"><span class="count"></span><span class="extra"></span></div>
+      <div class="tasks"></div>
+    </div>
+  </div>
+  <template id="task-row">
+    <div class="row">
+      <span class="symbol" aria-hidden="true"></span>
+      <div class="details">
+        <bdi class="name"></bdi>
+        <div class="caption"><span class="source"></span><span class="action"></span></div>
+      </div>
+      <span class="time" aria-live="off"></span>
+    </div>
+  </template>
+  <script>window.__dscPetMode = true;</script>
+  <script src="../dsc.js"></script>
+</body>
+</html>

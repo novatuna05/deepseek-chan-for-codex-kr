@@ -2,6 +2,36 @@
 const { contextBridge, ipcRenderer } = require('electron')
 let listener = null
 const queue = []
+// Separate from the renderer's single DSH listener. This channel has no renderer-to-host API.
+ipcRenderer.on('codex-status', (_event, status) => {
+  const footer = document.getElementById('dsc-pet-footer')
+  if (!footer) return
+  const list = footer.querySelector('.tasks')
+  const tasks = status?.tasks || []
+  const set = (parent, selector, value) => {
+    const el = parent.querySelector(selector)
+    if (el.textContent !== value) el.textContent = value
+  }
+  if (!tasks.length) {
+    delete footer.dataset.rows
+    list.replaceChildren()
+    return
+  }
+  if (footer.dataset.rows !== String(tasks.length)) footer.dataset.rows = String(tasks.length)
+  const rest = status.total - tasks.length
+  set(footer, '.count', status.running ? status.running + '개 진행 중' : '최근 작업')
+  set(footer, '.extra', rest ? '외 ' + rest + '개  ·  🐳 전체 목록' : '경과 시간')
+  while (list.childElementCount > tasks.length) list.lastElementChild.remove()
+  tasks.forEach((task, i) => {
+    if (!list.children[i]) list.append(document.getElementById('task-row').content.cloneNode(true))
+    const row = list.children[i]
+    if (row.dataset.state !== task.state) row.dataset.state = task.state
+    set(row, '.name', task.title)
+    set(row, '.source', task.source === 'Codex' && task.title !== 'Codex' ? task.source : '')
+    set(row, '.action', task.action)
+    set(row, '.time', task.time)
+  })
+})
 ipcRenderer.on('dsc', (_event, message) => { if (listener) listener(message); else queue.push(message) })
 /** 메인 프로세스로 메시지 보내기 ('dsc' 채널) */
 const send = (message) => ipcRenderer.send('dsc', message)
